@@ -1,5 +1,4 @@
-// Owner: Cherii
-// Represents one sale and parses the "name itemCode" input format.
+// Cherii 30027
 #pragma once
 #include <string>
 #include <sstream>
