@@ -1,7 +1,7 @@
 // Owner: Azza
 // Stores all sales in a vector (C++ array list) and prints them.
 #pragma once
-#include <iostream>
+#include <stdio.h>
 #include <vector>
 #include "Sale.h"
 
@@ -15,14 +15,17 @@ public:
 
     void printAll() const {
         if (sales.empty()) {
-            std::cout << "No sales recorded yet.\n";
+            printf("No sales recorded yet.\n");
             return;
         }
-        std::cout << "\n=== Sales Data ===\n";
+        printf("\n=== Sales Data ===\n");
+        printf("%-4s %-15s %-10s %-7s %s\n",
+               "No", "Buyer", "Item", "Amount", "Time");
         for (size_t i = 0; i < sales.size(); i++) {
-            std::cout << (i + 1) << ". " << sales[i].name
-                      << " - " << sales[i].itemCode << "\n";
+            printf("%-4zu %-15s %-10s %-7d %s\n", i + 1,
+                   sales[i].buyerName.c_str(), sales[i].itemCode.c_str(),
+                   sales[i].amount, sales[i].time.c_str());
         }
-        std::cout << "Total sales: " << sales.size() << "\n";
+        printf("Total sales: %zu\n", sales.size());
     }
 };
