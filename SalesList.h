@@ -2,9 +2,9 @@
 // Keeps all sales in a vector (C++ array list), saves/loads them from the
 // data file, and can search, update, delete and print them.
 #pragma once
-#include <stdio.h>
-#include <ctype.h>
-#include <string.h>
+#include <cstdio>
+#include <cctype>
+#include <cstring>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -12,8 +12,6 @@
 #include "Util.h"
 #include "ProductList.h"
 
-// Decides which of two sales comes first when sorting.
-// (A struct instead of a lambda, so the code also compiles with C++98.)
 struct SaleCompare {
     const std::vector<Sale>* sales;
     int mode;
@@ -38,7 +36,6 @@ struct SaleCompare {
     }
 };
 
-// The totals of one month (used by SalesList::printMonthlyTotals).
 struct MonthTotal {
     std::string month;  // "YYYY-MM"
     int sales;          // number of sales
@@ -57,28 +54,34 @@ class SalesList {
     int legacy;   // rows from an older file that had no Price column
 
 public:
-    SalesList(const std::string& file) : filename(file), skipped(0), legacy(0) {}
+    explicit SalesList(const std::string& file)
+        : filename(file), skipped(0), legacy(0) {}
 
     // ----- file -----
-    // Reads the CSV file. Rows that cannot be read are counted in skippedRows()
-    // and a copy of the original file is kept as <file>.bak.
     void load() {
-        FILE* f = fopen(filename.c_str(), "r");
+        sales.clear();
+        skipped = 0;
+        legacy = 0;
+
+        FILE* f = std::fopen(filename.c_str(), "r");
         if (f == NULL) return;  // no file yet = no sales yet
+
         char line[1024];
         bool firstLine = true;
-        while (fgets(line, sizeof(line), f) != NULL) {
+        while (std::fgets(line, sizeof(line), f) != NULL) {
             char* text = line;
-            if (firstLine) {  // skip the invisible mark some programs add at the start
-                if ((unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB &&
-                    (unsigned char)text[2] == 0xBF) text += 3;
+            if (firstLine) {  // skip UTF-8 BOM if present
+                unsigned char* u = (unsigned char*)text;
+                if (u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF) text += 3;
                 firstLine = false;
             }
-            if (strspn(text, ",; \t\r\n") == strlen(text)) continue;  // empty row
-            if (strncmp(text, "sep=", 4) == 0) continue;               // Excel hint row
+            if (std::strspn(text, ",; \t\r\n") == std::strlen(text)) continue;  // empty row
+            if (std::strncmp(text, "sep=", 4) == 0) continue;               // Excel hint row
+
             std::vector<std::string> fields = splitFields(text);
             if (fields.size() >= 5 && fields[0] == "Buyer" &&
                 fields[1] == "Item" && fields[2] == "Amount") continue;  // column names
+
             Sale sale;
             bool legacyRow = false;
             if (parseFileLine(text, sale, &legacyRow)) {
@@ -88,23 +91,31 @@ public:
                 skipped++;
             }
         }
-        fclose(f);
+
+        std::fclose(f);
         if (skipped > 0 || legacy > 0) copyFile(filename, filename + ".bak");
     }
 
     int skippedRows() const { return skipped; }
-
-    // Number of rows read from an older file that had no Price column.
     int legacyRows() const { return legacy; }
 
     bool save() const {
-        FILE* f = fopen(filename.c_str(), "w");
+        FILE* f = std::fopen(filename.c_str(), "w");
         if (f == NULL) return false;  // for example: the file is open in Excel
-        fprintf(f, "sep=,\n%s\n", fileHeader());
-        for (size_t i = 0; i < sales.size(); i++)
-            fprintf(f, "%s\n", saleToFileLine(sales[i]).c_str());
-        fclose(f);
-        return true;
+
+        if (std::fprintf(f, "sep=,\n%s\n", fileHeader()) < 0) {
+            std::fclose(f);
+            return false;
+        }
+        for (size_t i = 0; i < sales.size(); i++) {
+            if (std::fprintf(f, "%s\n", saleToFileLine(sales[i]).c_str()) < 0) {
+                std::fclose(f);
+                return false;
+            }
+        }
+        bool ok = (std::ferror(f) == 0);
+        if (std::fclose(f) != 0) ok = false;
+        return ok;
     }
 
     // ----- change the data -----
@@ -118,7 +129,6 @@ public:
 
     const Sale& at(size_t index) const { return sales[index]; }
 
-    // Changes buyer, item, amount and price. The date and time of input stay the same.
     bool update(size_t index, const std::string& name,
                 const std::string& code, int amount, long price) {
         if (index >= sales.size()) return false;
@@ -129,8 +139,6 @@ public:
         return true;
     }
 
-    // Gives every sale that has no price the CURRENT price from the product list
-    // (when its item code is in the list). Returns how many sales got a price.
     int fillMissingPrices(const ProductList& products) {
         int filled = 0;
         for (size_t i = 0; i < sales.size(); i++) {
@@ -150,9 +158,10 @@ public:
         return count;
     }
 
-    // ----- finding sales (these return positions in the list) -----
+    // ----- finding sales -----
     std::vector<size_t> findAll() const {
         std::vector<size_t> found;
+        found.reserve(sales.size());
         for (size_t i = 0; i < sales.size(); i++) found.push_back(i);
         return found;
     }
@@ -174,31 +183,24 @@ public:
         return found;
     }
 
-    // Searches ALL saved sales. month is "YYYY-MM"; an empty month or item means "any".
     std::vector<size_t> search(const std::string& month, const std::string& item) const {
         std::vector<size_t> found;
+        std::string targetItem = lowerText(item);
         for (size_t i = 0; i < sales.size(); i++) {
-            if (!month.empty() && sales[i].date.substr(0, month.size()) != month) continue;
-            if (!item.empty() && lowerText(sales[i].itemCode) != lowerText(item)) continue;
+            if (!month.empty() && sales[i].date.compare(0, month.size(), month) != 0) continue;
+            if (!item.empty() && lowerText(sales[i].itemCode) != targetItem) continue;
             found.push_back(i);
         }
         return found;
     }
 
     // ----- sorting -----
-    // Sorts a list of positions (not the data itself, so IDs stay correct).
-    // mode: 0 = default (order of input), 1 = newest first, 2 = oldest first,
-    //       3 = buyer A-Z, 4 = item code A-Z, 5 = largest amount first
     void sortPositions(std::vector<size_t>& positions, int mode) const {
         std::stable_sort(positions.begin(), positions.end(),
                          SaleCompare(&sales, mode));
     }
 
     // ----- totals -----
-    // Prints a total for each month found in the given sales: how many sales,
-    // how many items (sum of the amounts) and the total price (amount x the
-    // price saved with each sale). A sale without a saved price is counted in
-    // sales and items, but not in the total price.
     void printMonthlyTotals(const std::vector<size_t>& positions) const {
         if (positions.empty()) return;
 
@@ -206,7 +208,7 @@ public:
         int withoutPrice = 0;
         for (size_t k = 0; k < positions.size(); k++) {
             const Sale& s = sales[positions[k]];
-            std::string month = s.date.substr(0, 7);
+            std::string month = (s.date.size() >= 7) ? s.date.substr(0, 7) : s.date;
 
             size_t t = 0;
             while (t < totals.size() && totals[t].month != month) t++;
@@ -226,37 +228,37 @@ public:
         }
         std::sort(totals.begin(), totals.end(), monthTotalLess);
 
-        printf("\n=== Total per month ===\n");
-        printf("%-10s %-7s %-12s %s\n", "Month", "Sales", "Items sold", "Total price");
+        std::printf("\n=== Total per month ===\n");
+        std::printf("%-10s %-7s %-12s %s\n", "Month", "Sales", "Items sold", "Total price");
         for (size_t t = 0; t < totals.size(); t++) {
-            printf("%-10s %-7d %-12.0f %.0f\n", totals[t].month.c_str(),
-                   totals[t].sales, totals[t].items, totals[t].money);
+            std::printf("%-10s %-7d %-12.0f %.0f\n", totals[t].month.c_str(),
+                        totals[t].sales, totals[t].items, totals[t].money);
         }
         if (withoutPrice > 0) {
-            printf("Note: %d sale(s) have no price (their item code was not in the product\n"
-                   "list when sold), so they are not counted in Total price.\n"
-                   "Add the product, then use Update on that entry to give it a price.\n",
-                   withoutPrice);
+            std::printf("Note: %d sale(s) have no price (their item code was not in the product\n"
+                        "list when sold), so they are not counted in Total price.\n"
+                        "Add the product, then use Update on that entry to give it a price.\n",
+                        withoutPrice);
         }
     }
 
     // ----- show -----
     void print(const std::vector<size_t>& positions) const {
         if (positions.empty()) {
-            printf("  (no data)\n");
+            std::printf("  (no data)\n");
             return;
         }
-        printf("%-4s %-15s %-10s %-7s %-9s %-11s %s\n",
-               "ID", "Buyer", "Item", "Amount", "Price", "Date", "Time");
+        std::printf("%-4s %-15s %-10s %-7s %-9s %-11s %s\n",
+                    "ID", "Buyer", "Item", "Amount", "Price", "Date", "Time");
         for (size_t k = 0; k < positions.size(); k++) {
             const Sale& s = sales[positions[k]];
             char price[32];
-            if (s.price > 0) sprintf(price, "%ld", s.price);
-            else strcpy(price, "-");
-            printf("%-4d %-15s %-10s %-7d %-9s %-11s %s\n", (int)positions[k] + 1,
-                   s.buyerName.c_str(), s.itemCode.c_str(), s.amount, price,
-                   s.date.c_str(), s.inputTime.c_str());
+            if (s.price > 0) std::snprintf(price, sizeof(price), "%ld", s.price);
+            else std::snprintf(price, sizeof(price), "-");
+            std::printf("%-4zu %-15s %-10s %-7d %-9s %-11s %s\n", positions[k] + 1,
+                        s.buyerName.c_str(), s.itemCode.c_str(), s.amount, price,
+                        s.date.c_str(), s.inputTime.c_str());
         }
-        printf("Total: %d\n", (int)positions.size());
+        std::printf("Total: %zu\n", positions.size());
     }
 };
