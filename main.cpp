@@ -1,34 +1,42 @@
 // Owner: Theo
 // Reads input from the seller until she types "done".
-#include <iostream>
-#include <string>
-#include <algorithm>
-#include <cctype>
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
 #include "Sale.h"
 #include "SalesList.h"
 
+// Returns true if the line is "done" (any capitalization).
+static bool isDone(const char* line) {
+    const char* word = "done";
+    size_t i = 0;
+    for (; word[i] != '\0'; i++) {
+        if (tolower((unsigned char)line[i]) != word[i]) return false;
+    }
+    return line[i] == '\0';
+}
+
 int main() {
     SalesList salesList;
-    std::string line;
+    char line[256];
 
-    std::cout << "Enter sales as: name itemCode (example: Budi A101)\n";
-    std::cout << "Type 'done' to finish.\n";
+    printf("Enter sales as: buyername itemcode amount (example: Budi A101 3)\n");
+    printf("Type 'done' to finish.\n");
 
     while (true) {
-        std::cout << "> ";
-        if (!std::getline(std::cin, line)) break;
+        printf("> ");
+        if (fgets(line, sizeof(line), stdin) == NULL) break;
 
-        std::string lower = line;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
-        if (lower == "done") break;
+        line[strcspn(line, "\r\n")] = '\0';  // remove newline
 
-        auto sale = parseSale(line);
-        if (!sale) {
-            std::cout << "Invalid format. Use: name itemCode\n";
+        if (isDone(line)) break;
+
+        Sale sale;
+        if (!parseSale(line, sale)) {
+            printf("Invalid format. Use: buyername itemcode amount\n");
             continue;
         }
-        salesList.add(*sale);
+        salesList.add(sale);
     }
 
     salesList.printAll();
