@@ -4,6 +4,6 @@ Run:   `./sales`
 
 Input format: `name itemCode` (e.g. `Budi A101`). Type `done` to see the list.
 
-- Cherii: Sale.h
-- Azza: SalesList.h
-- Theo: main.cpp
+- Cherii: Sale.h, Product.h
+- Azza: SalesList.h, ProductList.h
+- Theo: main.cpp, util.h
